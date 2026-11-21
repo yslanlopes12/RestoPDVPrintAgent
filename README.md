@@ -6,7 +6,7 @@ Agente Windows para impressão silenciosa pelo driver do fabricante. Conecta o n
 
 Versão candidata: **1.2.0-rc.1**, Windows 10/11 x64, self-contained. ZIP, EXE, build-info.json e SHA256SUMS.txt são gerados pela mesma rotina do CI. Não exige instalação do .NET ou Node.js. Veja [uso e atualização](docs/USO.md) e [notas da versão](docs/releases/v1.2.0-rc.1.md).
 
-O repositório de código é privado: uma release aqui exige acesso ao GitHub. A disponibilização pública dos binários depende da decisão de visibilidade do responsável. Não tornar código/histórico públicos sem autorização explícita. A versão candidata não substitui homologação física da central e não é assinada digitalmente.
+O código permanece privado. Downloads públicos ficam exclusivamente em [RestoPDVPrintAgent-releases](https://github.com/yslanlopes12/RestoPDVPrintAgent-releases/releases), conforme autorização do responsável. Nenhum fonte ou histórico privado é enviado ao repositório de downloads. A versão candidata não substitui homologação física da central e não é assinada digitalmente.
 
 ## Código e histórico
 
@@ -31,7 +31,7 @@ O runner usa mocks, DPAPI temporário, bitmap e HTTP loopback; não imprime pape
 
 .github/workflows/print-agent.yml verifica push, pull request e execução manual, em Windows. SDK definido em global.json, restore com lockfiles, build Release, execução do runner, publish self-contained, versão e checksums. Actions oficiais fixadas por SHA; jobs de verificação têm contents: read.
 
-Somente tag v* pode publicar release, depois de needs: verificar. A tag precisa corresponder exatamente à Version do projeto e possuir notas em docs/releases. A release fica em rascunho até todos os assets serem enviados. Tags com sufixo são pré-releases. O token de escrita existe somente no job de publicação. PRs e pushes comuns não publicam downloads nem fazem deploy da API/PWA.
+Tags v* precisam corresponder exatamente à Version do projeto. O CI tem somente leitura do código e entrega o pacote aprovado como artifact por 14 dias. Para publicar uma versão, confira o run aprovado, baixe seu artifact, verifique SHA256SUMS.txt e envie apenas os quatro assets ao repositório público de downloads; mantenha o rascunho até concluir os uploads. Tags com sufixo são pré-releases. A publicação é controlada pelo mantenedor; o CI não recebe token com acesso de escrita entre repositórios. Não há deploy da API/PWA.
 
 Alterações são preparadas na branch chore/print-agent-release; main não foi atualizada diretamente. Antes de outra versão, ajustar Version/InformationalVersion, notas e tag, mantendo o mesmo empacotamento. Não versionar executáveis, artifacts, bin, obj, logs, tokens, configurações pessoais ou arquivos de conexão.
 
