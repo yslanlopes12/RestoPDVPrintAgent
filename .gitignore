@@ -1,0 +1,49 @@
+# Build outputs
+bin/
+obj/
+publish/
+
+# IDE/Editor
+.vs/
+.idea/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+Desktop.ini
+
+# NuGet
+packages/
+*.nupkg
+
+# Logs
+*.log
+logs/
+
+# Local configuration (secrets, connection strings)
+appsettings.*.json
+!appsettings.json
+!appsettings.example.json
+
+# Test results
+TestResults/
+*.trx
+*.xml
+
+# Benchmark
+BenchmarkDotNet.Artifacts/
+
+# Code coverage
+coverage/
+
+# Single-file publish output (large, regenerated on build)
+*.exe
+*.dll
+*.pdb
+*.deps.json
+*.runtimeconfig.json
+
+# Temporary files
+*.tmp
+*.temp
