@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Restopdv.PrintAgent/Restopdv.PrintAgent.csproj" />
+  <Project Path="tests/Restopdv.PrintAgent.Tests/Restopdv.PrintAgent.Tests.csproj" />
+</Solution>

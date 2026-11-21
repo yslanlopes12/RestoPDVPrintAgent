@@ -2,6 +2,9 @@
 bin/
 obj/
 publish/
+/artifacts/
+/scratch/
+.test-tmp/
 
 # IDE/Editor
 .vs/
@@ -47,3 +50,21 @@ coverage/
 # Temporary files
 *.tmp
 *.temp
+
+# Credenciais locais e cópias de segurança
+.env
+.env.*
+!.env.example
+!.env.*.example
+backups/
+*.dump
+*.backup
+*.bak
+.hermes-tmp*
+
+# Sidecars de backup e chaves privadas locais
+*.dump.*
+*.sql.gz
+*.pfx
+*.p12
+*.key

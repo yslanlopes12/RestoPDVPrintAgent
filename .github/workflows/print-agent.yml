@@ -1,0 +1,88 @@
+name: Print Agent - Verificação e Release
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: print-agent-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verificar:
+    name: Build, testes e pacote Windows
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          global-json-file: global.json
+      - name: Restaurar, compilar e executar testes
+        timeout-minutes: 10
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            ./scripts/verificar.ps1 -ExpectedTag $env:GITHUB_REF_NAME
+          } else {
+            ./scripts/verificar.ps1
+          }
+      - name: Gerar EXE, ZIP e checksums
+        run: ./scripts/empacotar.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: print-agent-win-x64
+          path: artifacts/release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publicar download da versão
+    needs: verificar
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: print-agent-win-x64
+          path: artifacts/release
+      - name: Conferir checksums e publicar somente o pacote aprovado
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          foreach ($linha in Get-Content artifacts/release/SHA256SUMS.txt) {
+            if ($linha -notmatch '^([a-f0-9]{64})  ([A-Za-z0-9._-]+)$') { throw 'Checksum inválido.' }
+            if ((Get-FileHash (Join-Path artifacts/release $Matches[2]) -Algorithm SHA256).Hash.ToLowerInvariant() -ne $Matches[1]) { throw 'Artefato adulterado.' }
+          }
+          $notas = "docs/releases/$env:RELEASE_TAG.md"
+          if (-not (Test-Path $notas)) { throw 'Notas da versão não encontradas.' }
+          $argsRelease = @('release','create',$env:RELEASE_TAG,'--verify-tag','--draft','--title',"RestôPDV Print Agent $env:RELEASE_TAG",'--notes-file',$notas)
+          if ($env:RELEASE_TAG.Contains('-')) { $argsRelease += '--prerelease' }
+          & gh @argsRelease
+          if ($LASTEXITCODE -ne 0) { throw 'Não foi possível criar o rascunho da release.' }
+          $arquivos = (Get-ChildItem artifacts/release -File).FullName
+          & gh release upload $env:RELEASE_TAG @arquivos
+          if ($LASTEXITCODE -ne 0) { throw 'Upload incompleto; release mantida em rascunho.' }
+          gh release edit $env:RELEASE_TAG --draft=false
+          if ($LASTEXITCODE -ne 0) { throw 'Não foi possível publicar a release.' }
