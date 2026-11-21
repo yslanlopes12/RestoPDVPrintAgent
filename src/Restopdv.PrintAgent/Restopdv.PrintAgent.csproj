@@ -12,6 +12,7 @@
     <InformationalVersion>1.2.0-rc.1</InformationalVersion>
     <RootNamespace>Restopdv.PrintAgent</RootNamespace>
     <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>

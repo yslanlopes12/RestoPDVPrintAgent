@@ -15,6 +15,7 @@ try {
     dotnet publish src/Restopdv.PrintAgent/Restopdv.PrintAgent.csproj -c Release -r win-x64 --self-contained true --no-restore -p:PublishSingleFile=true -p:PublishTrimmed=false -p:PublishAot=false -p:ContinuousIntegrationBuild=true -o $publicacao
     if ($LASTEXITCODE -ne 0) { throw 'Falha no publish.' }
     [xml]$projeto = Get-Content 'src/Restopdv.PrintAgent/Restopdv.PrintAgent.csproj' -Raw
+    if ([string]$projeto.Project.PropertyGroup.IncludeNativeLibrariesForSelfExtract -ne 'true') { throw 'O EXE distribuído deve incluir bibliotecas nativas do runtime.' }
     $versao = [string]$projeto.Project.PropertyGroup.Version
     $exe = Join-Path $publicacao 'Restopdv.PrintAgent.exe'
     $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
@@ -30,7 +31,7 @@ try {
     Compress-Archive -Path (Join-Path $pacote '*') -DestinationPath (Join-Path $release 'Restopdv.PrintAgent-win-x64.zip')
     $commit = git rev-parse HEAD
     if ($LASTEXITCODE -ne 0) { throw 'Não foi possível identificar o commit.' }
-    @{ version=$versao; commit=$commit; runtime='win-x64'; selfContained=$true; signed=$false } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $release 'build-info.json') -Encoding utf8NoBOM
+    @{ version=$versao; commit=$commit; runtime='win-x64'; selfContained=$true; nativeLibrariesBundled=$true; signed=$false } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $release 'build-info.json') -Encoding utf8NoBOM
     Get-ChildItem -LiteralPath $release -File | Sort-Object Name | ForEach-Object { '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name } | Set-Content -LiteralPath (Join-Path $release 'SHA256SUMS.txt') -Encoding utf8NoBOM
     Write-Output "Pacote $versao validado em $release"
 } finally { Pop-Location }
