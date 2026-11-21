@@ -25,7 +25,7 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $pacote 'Assets') -Force | Out-Null
     Copy-Item -LiteralPath $exe -Destination (Join-Path $pacote 'Restopdv.PrintAgent.exe')
     Copy-Item -LiteralPath (Join-Path $publicacao 'appsettings.json') -Destination $pacote
-    Copy-Item -LiteralPath (Join-Path $publicacao 'Assets/restopdv.ico') -Destination (Join-Path $pacote 'Assets')
+    Copy-Item -LiteralPath 'src/Restopdv.PrintAgent/Assets/restopdv.ico' -Destination (Join-Path $pacote 'Assets')
     Copy-Item -LiteralPath 'docs/USO.md' -Destination (Join-Path $pacote 'LEIA-ME.md')
     Copy-Item -LiteralPath $exe -Destination (Join-Path $release 'Restopdv.PrintAgent-win-x64.exe')
     Compress-Archive -Path (Join-Path $pacote '*') -DestinationPath (Join-Path $release 'Restopdv.PrintAgent-win-x64.zip')
