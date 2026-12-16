@@ -87,13 +87,30 @@ internal static class ConnectionTests
             handler.Code=HttpStatusCode.Unauthorized;handler.Response=c.Token;try{await api.StatusAsync(c,default);throw new Exception("Deveria falhar.");}catch(AgentApiException ex){Check(!ex.ToString().Contains(c.Token),"Segredo na exceção.");}
             handler.Code=HttpStatusCode.OK;handler.Response=new string('x',262145);try{await api.StatusAsync(c,default);throw new Exception("Deveria falhar.");}catch(InvalidDataException){}
         });
-        await test("produção gráfica: snapshot, acentos, observações, delivery e segunda via",()=>{var d=Document();d.SegundaVia=true;d.Cancelamento=true;d.Motivo="Cancelamento autorizado";d.Entrega=new(){Destinatario="Cliente fictício",Endereco="Endereço fictício"};var lines=ProductionLayout.Lines(d);Check(lines.Any(l=>l.Text.Contains("2x Prato"))&&lines.Any(l=>l.Text=="Sem cebola")&&lines.Any(l=>l.Text.Contains("SEGUNDA VIA"))&&lines.Any(l=>l.Text.Contains("Endereço")),"Conteúdo perdido.");Check(!lines.Any(l=>l.Text.Contains("TOTAL")),"Inventou valor financeiro.");return Task.CompletedTask;});
+        await test("produção gráfica: snapshot, acentos, observações, delivery e segunda via",()=>{var d=Document();d.SegundaVia=true;d.Cancelamento=true;d.Motivo="Cancelamento autorizado";d.Entrega=new(){Destinatario="Cliente fictício",Endereco="Endereço fictício"};var lines=ProductionLayout.Lines(d);Check(lines.Any(l=>l.Text.Contains("2x Prato"))&&lines.Any(l=>l.Text=="Sem cebola")&&lines.Any(l=>l.Text.Contains("SEGUNDA VIA"))&&lines.Any(l=>l.Text.Contains("Endereço")),"Conteúdo perdido.");Check(lines.Any(l=>l.Bold&&l.Text.Contains("LOCAL DA ENTREGA"))&&lines.Any(l=>l.Bold&&l.Text.Contains("2x Prato")),"Localização e pedidos precisam estar em negrito.");Check(!lines.Any(l=>l.Text.Contains("TOTAL")),"Inventou valor financeiro.");return Task.CompletedTask;});
         await test("produção gráfica: renderização real em bitmap de 80 mm e paginação de textos longos",()=>{
             var d=Document();d.Itens[0].Observacao=string.Join(" ",Enumerable.Repeat("Observação longa com acentuação",30));var lines=ProductionLayout.Lines(d);
             using var bitmap=new Bitmap(640,400);bitmap.SetResolution(203,203);using var graphics=Graphics.FromImage(bitmap);using var regular=new Font("Segoe UI",10);using var bold=new Font("Segoe UI",11,FontStyle.Bold);
             int index=0,offset=0,pages=0;bool more;
             do{graphics.Clear(Color.White);more=Restopdv.PrintAgent.Infrastructure.Printing.WindowsGraphicsPrinterTransport.RenderProductionPage(graphics,3f,1.8f,lines,regular,bold,ref index,ref offset);Check(++pages<30,"Paginação não progride.");}while(more);
             Check(pages>1&&index==lines.Count,"Texto foi truncado.");return Task.CompletedTask;
+        });
+        await test("prévia local: desenha o comprovante em 58 e 80 mm sem fila Windows", () =>
+        {
+            using var form = new Restopdv.PrintAgent.UI.PrintPreviewForm();
+            var paper = Program.Descendants(form).OfType<ComboBox>().Single();
+            var image = Program.Descendants(form).OfType<PictureBox>().Single();
+            var wide = (Bitmap)image.Image!;
+            var wideWidth = wide.Width;
+            paper.SelectedIndex = 0;
+            var narrow = (Bitmap)image.Image!;
+            Check(narrow.Width < wideWidth, "A largura do papel não mudou.");
+            var hasInk = Enumerable.Range(0, narrow.Width).Any(x =>
+                Enumerable.Range(0, narrow.Height).Any(y => narrow.GetPixel(x, y).R < 100));
+            Check(hasInk, "O comprovante foi renderizado em branco.");
+            paper.SelectedIndex = 1;
+            Check(image.Image!.Width == wideWidth, "A largura de 80 mm não foi restaurada.");
+            return Task.CompletedTask;
         });
         await test("UI do cliente: não expõe vínculo, destinos ou endereço da API mesmo com runtime",()=>{
             using var f=new Fixture();

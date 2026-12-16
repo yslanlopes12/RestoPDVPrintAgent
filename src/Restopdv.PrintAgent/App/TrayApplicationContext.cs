@@ -10,6 +10,7 @@ using Restopdv.PrintAgent.Core.Models;
 using Restopdv.PrintAgent.Infrastructure.Printing;
 using Restopdv.PrintAgent.UI;
 using Restopdv.PrintAgent.Infrastructure.Connection;
+using Restopdv.PrintAgent.Infrastructure.Startup;
 
 namespace Restopdv.PrintAgent.App;
 
@@ -37,6 +38,11 @@ public class TrayApplicationContext : ApplicationContext
     private readonly Stopwatch _initStopwatch = Stopwatch.StartNew();
     private ToolStripMenuItem? _autoStartMenuItem;
     private bool _autoStartMenuItemLoaded = false;
+    private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 3000 };
+    private ToolStripMenuItem? _updateItem;
+    private Icon? _normalIcon;
+    private AgentRelease? _availableUpdate;
+    private bool _checkingUpdate;
 
     public TrayApplicationContext(
         ILogger<TrayApplicationContext> logger,
@@ -67,6 +73,12 @@ public class TrayApplicationContext : ApplicationContext
 
         // CRIA NOTIFYICON SINCRONAMENTE NA UI THREAD (essencial para message pump)
         InitializeTrayIconSync();
+        _updateTimer.Tick += async (_, _) =>
+        {
+            _updateTimer.Interval = (int)TimeSpan.FromHours(6).TotalMilliseconds;
+            await CheckUpdateAsync(false);
+        };
+        _updateTimer.Start();
         if(_agent!=null) _agent.Changed+=AgentChanged;
 
         LogInit("NotifyIcon created synchronously on UI thread");
@@ -96,12 +108,12 @@ public class TrayApplicationContext : ApplicationContext
         try
         {
             // Cria ícone e menu sincronamente na UI thread
-            var icon = CreateTrayIcon(Color.FromArgb(0x72, 0x12, 0x76));
+            _normalIcon = CreateTrayIcon(Color.FromArgb(0x72, 0x12, 0x76));
             var menu = CreateContextMenu();
 
             _notifyIcon = new NotifyIcon
             {
-                Icon = icon,
+                Icon = _normalIcon,
                 Text = "RestôPDV Print Agent",
                 Visible = true,
                 ContextMenuStrip = menu
@@ -246,6 +258,14 @@ public class TrayApplicationContext : ApplicationContext
         aboutItem.Click += (_, _) => ShowAbout();
         menu.Items.Add(aboutItem);
 
+        _updateItem = new ToolStripMenuItem("Verificar atualizações");
+        _updateItem.Click += async (_, _) =>
+        {
+            if (_availableUpdate is { } release) InstallUpdate(release);
+            else await CheckUpdateAsync(true);
+        };
+        menu.Items.Add(_updateItem);
+
         // Sair
         if (_localBrowser != null)
         {
@@ -313,6 +333,7 @@ public class TrayApplicationContext : ApplicationContext
 
     private void ShowSettings()
     {
+        if (_isExiting) return;
         _logService.Log(LogLevel.Information, "ShowSettings called");
 
         if (_settingsForm == null || _settingsForm.IsDisposed)
@@ -425,12 +446,85 @@ public class TrayApplicationContext : ApplicationContext
         form.ShowDialog();
     }
 
+    private async Task CheckUpdateAsync(bool manual)
+    {
+        if (_isExiting || _checkingUpdate || _updateItem == null) return;
+        _checkingUpdate = true;
+        _updateItem.Enabled = false;
+        try
+        {
+            var release = await AgentUpdates.CheckAsync();
+            if (_isExiting) return;
+            var changed = release != _availableUpdate;
+            _availableUpdate = release;
+            _updateItem.Text = release == null ? "Verificar atualizações" : $"Atualizar aplicativo · {release.Version}";
+            if (_notifyIcon != null)
+            {
+                _notifyIcon.Icon = release == null ? _normalIcon : SystemIcons.Warning;
+                _notifyIcon.Text = release == null ? "RestôPDV Print Agent" : $"RestôPDV · atualização {release.Version} disponível";
+                if (release != null && (changed || manual))
+                    _notifyIcon.ShowBalloonTip(4000, "Atualização disponível", "Abra o menu do Print Agent e escolha Atualizar aplicativo.", ToolTipIcon.Warning);
+            }
+            if (manual && release == null)
+                MessageBox.Show("Nenhuma versão estável mais recente disponível.", "RestôPDV Print Agent");
+        }
+        catch (Exception ex)
+        {
+            _logService.Log(LogLevel.Warning, $"Consulta de atualizações indisponível: {ex.GetType().Name}");
+            if (manual && !_isExiting)
+                MessageBox.Show("Não foi possível verificar atualizações. Tente novamente mais tarde.", "RestôPDV Print Agent");
+        }
+        finally
+        {
+            _checkingUpdate = false;
+            if (!_isExiting) _updateItem.Enabled = true;
+        }
+    }
+
+    private void InstallUpdate(AgentRelease release)
+    {
+        if (_updateItem == null || !_updateItem.Enabled || _isExiting) return;
+        if (MessageBox.Show($"Atualizar para a versão {release.Version}? O agente reiniciará. Termine as impressões em andamento antes de continuar.",
+            "Atualizar Print Agent", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
+        _updateItem.Enabled = false;
+        _updateTimer.Stop();
+        using var form = new UpdateForm("Atualizar Print Agent");
+        form.Stage("Baixando a atualização…", 0);
+        var handoff = false;
+        form.Shown += async (_, _) =>
+        {
+            string? executable = null;
+            try
+            {
+                executable = await AgentUpdates.DownloadAsync(release, new Progress<int>(percent =>
+                    form.Stage(percent == 100 ? "Verificando o pacote…" : $"Baixando a atualização… {percent}%", percent)));
+                using var installer = AgentUpdates.Start(executable, "--install-after", Environment.ProcessId.ToString());
+                handoff = true;
+                form.Finish("Pacote verificado. Iniciando a instalação…", true);
+                form.Close();
+            }
+            catch (Exception ex)
+            {
+                if (executable != null) AgentUpdates.TryDelete(executable);
+                _logService.Log(LogLevel.Warning, $"Atualização interrompida: {ex.GetType().Name}");
+                form.Finish("Não foi possível baixar ou validar a atualização. O agente continua em execução.", false);
+            }
+        };
+        form.ShowDialog();
+        if (handoff) ExitApplication();
+        else
+        {
+            _updateItem.Enabled = true;
+            _updateTimer.Start();
+        }
+    }
+
     private void ExitApplication()
     {
         _logService.Log(LogLevel.Information, "ExitApplication called - shutting down");
         _isExiting = true;
+        _updateTimer.Stop();
         _notifyIcon?.Visible = false;
-        _notifyIcon?.Dispose();
         ExitThread();
     }
     public void RequestShutdown() => _trayUi.Post(()=>{if(!_isExiting)ExitApplication();});
@@ -440,7 +534,7 @@ public class TrayApplicationContext : ApplicationContext
         if (_statusItem != null)
             _statusItem.Text = $"Status: {status}";
 
-        if (_notifyIcon != null)
+        if (_notifyIcon != null && _availableUpdate == null)
             _notifyIcon.Text = $"RestôPDV Print Agent - {status}";
     }
 
@@ -450,8 +544,10 @@ public class TrayApplicationContext : ApplicationContext
         {
             if(_agent!=null) _agent.Changed-=AgentChanged;
             _trayUi.Dispose();
+            _updateTimer.Dispose();
             _notifyIcon?.Visible = false;
             _notifyIcon?.Dispose();
+            _normalIcon?.Dispose();
             _settingsForm?.Dispose();
         }
         base.Dispose(disposing);

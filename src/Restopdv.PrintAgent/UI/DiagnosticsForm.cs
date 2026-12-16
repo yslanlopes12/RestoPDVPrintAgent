@@ -39,15 +39,18 @@ public class DiagnosticsForm : Form
         _logService = logService;
 
         InitializeComponent();
-        LoadDiagnostics();
+        Shown += (_, _) => LoadDiagnostics();
     }
 
     private void InitializeComponent()
     {
         Text = "RestôPDV Print Agent — Diagnóstico";
-        Size = new Size(700, 550);
+        AutoScaleDimensions = new SizeF(96, 96);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(640, 465);
+        MinimumSize = new Size(420, 350);
         StartPosition = FormStartPosition.CenterParent;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
+        FormBorderStyle = FormBorderStyle.Sizable;
         MaximizeBox = false;
         MinimizeBox = false;
         Font = new Font("Segoe UI", 9f);
@@ -60,9 +63,10 @@ public class DiagnosticsForm : Form
             ColumnCount = 1,
             RowCount = 3
         };
-        mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
+        mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
         mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 60));
+        mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 152));
+        mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         Controls.Add(mainLayout);
 
         // Header
@@ -72,7 +76,8 @@ public class DiagnosticsForm : Form
             Font = new Font("Segoe UI", 14f, FontStyle.Bold),
             ForeColor = Color.FromArgb(0x72, 0x12, 0x76),
             AutoSize = true,
-            Dock = DockStyle.Fill
+            Dock = DockStyle.Fill,
+            Margin = new Padding(3, 3, 3, 12)
         };
         mainLayout.Controls.Add(header, 0, 0);
 
@@ -90,22 +95,56 @@ public class DiagnosticsForm : Form
         mainLayout.Controls.Add(_txtDetails, 0, 1);
 
         // Botões
-        var btnPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 10, 0, 0) };
-        _btnClose = new Button { Text = "Fechar", AutoSize = true };
+        var btnPanel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 3,
+            Padding = new Padding(0, 8, 0, 0)
+        };
+        btnPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        btnPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        for (var row = 0; row < 3; row++) btnPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / 3));
+        _btnClose = ActionButton("Fechar", "closeDiagnostics");
         _btnClose.Click += (_, _) => Close();
-        _btnTestPrint = new Button { Text = "Testar impressora selecionada", AutoSize = true, BackColor = Color.FromArgb(0x72, 0x12, 0x76), ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
-        _btnTestPrint.FlatAppearance.BorderSize = 0;
+        _btnTestPrint = ActionButton("Imprimir teste", "printDiagnostics");
         _btnTestPrint.Click += async (_, _) => await TestSelectedPrinterAsync();
-        _btnCopy = new Button { Text = "Copiar tudo", AutoSize = true };
+        _btnCopy = ActionButton("Copiar tudo", "copyDiagnostics");
         _btnCopy.Click += (_, _) => CopyToClipboard();
-        _btnRefresh = new Button { Text = "Atualizar", AutoSize = true };
+        _btnRefresh = ActionButton("Atualizar dados", "refreshDiagnostics");
         _btnRefresh.Click += (_, _) => LoadDiagnostics();
-        btnPanel.Controls.Add(_btnClose);
-        btnPanel.Controls.Add(_btnTestPrint);
-        btnPanel.Controls.Add(_btnCopy);
-        btnPanel.Controls.Add(_btnRefresh);
+        var previewButton = ActionButton("Prévia de impressão", "printPreview");
+        previewButton.FlatStyle = FlatStyle.Flat;
+        previewButton.BackColor = Color.FromArgb(0x72, 0x12, 0x76);
+        previewButton.ForeColor = Color.White;
+        previewButton.Click += (_, _) =>
+        {
+            using var preview = new PrintPreviewForm();
+            preview.ShowDialog(this);
+        };
+        btnPanel.Controls.Add(previewButton, 0, 0);
+        btnPanel.Controls.Add(_btnTestPrint, 1, 0);
+        btnPanel.Controls.Add(_btnRefresh, 0, 1);
+        btnPanel.Controls.Add(_btnCopy, 1, 1);
+        var pos80 = ActionButton("POS-80 de teste", "pos80Test");
+        pos80.Click += (_, _) =>
+        {
+            using var simulation = new Pos80TestForm();
+            simulation.ShowDialog(this);
+        };
+        btnPanel.Controls.Add(pos80, 0, 2);
+        btnPanel.Controls.Add(_btnClose, 1, 2);
+        CancelButton = _btnClose;
         mainLayout.Controls.Add(btnPanel, 0, 2);
     }
+
+    private static Button ActionButton(string text, string name) => new()
+    {
+        Text = text,
+        Name = name,
+        Dock = DockStyle.Fill,
+        Margin = new Padding(3, 4, 3, 4)
+    };
 
     private async void LoadDiagnostics()
     {
@@ -114,7 +153,7 @@ public class DiagnosticsForm : Form
 
         try
         {
-            await Task.Run(() =>
+            var details = await Task.Run(() =>
             {
                 var settings = _configService.Load();
                 var installed = _printerDiscovery.GetInstalledPrinters();
@@ -195,25 +234,24 @@ public class DiagnosticsForm : Form
                     sb.AppendLine($"[{log.Timestamp:yyyy-MM-dd HH:mm:ss}] [{log.Level}] {log.Message}");
                 }
 
-                _txtDetails.Invoke(new Action(() =>
-                {
-                    _txtDetails.Text = sb.ToString();
-                    _txtDetails.SelectionStart = 0;
-                    _txtDetails.ScrollToCaret();
-                }));
+                return sb.ToString();
             });
+            if (IsDisposed) return;
+            _txtDetails.Text = details;
+            _txtDetails.SelectionStart = 0;
+            _txtDetails.ScrollToCaret();
         }
         catch (Exception ex)
         {
-            _txtDetails.Invoke(new Action(() => _txtDetails.Text = $"Erro ao carregar diagnóstico: {ex.Message}"));
+            if (!IsDisposed) _txtDetails.Text = $"Erro ao carregar diagnóstico: {ex.Message}";
         }
         finally
         {
-            _btnRefresh.Invoke(new Action(() =>
+            if (!IsDisposed)
             {
                 _btnRefresh.Enabled = true;
-                _btnRefresh.Text = "Atualizar";
-            }));
+                _btnRefresh.Text = "Atualizar dados";
+            }
         }
     }
 
@@ -233,6 +271,7 @@ public class DiagnosticsForm : Form
         try
         {
             var result = await _printerTransport.PrintTestPageAsync(selected.Name);
+            if (IsDisposed) return;
 
             if (result.Success)
             {
@@ -248,13 +287,16 @@ public class DiagnosticsForm : Form
         catch (Exception ex)
         {
             _logService.Log(LogLevel.Error, "Exceção no teste de diagnóstico", ex);
-            MessageBox.Show($"Erro: {ex.Message}", "Erro", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (!IsDisposed) MessageBox.Show($"Erro: {ex.Message}", "Erro", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {
-            _btnTestPrint.Enabled = true;
-            _btnTestPrint.Text = "Testar impressora selecionada";
-            LoadDiagnostics();
+            if (!IsDisposed)
+            {
+                _btnTestPrint.Enabled = true;
+                _btnTestPrint.Text = "Imprimir teste";
+                if (_btnRefresh.Enabled) LoadDiagnostics();
+            }
         }
     }
 
