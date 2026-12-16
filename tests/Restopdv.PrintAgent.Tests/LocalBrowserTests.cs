@@ -9,6 +9,8 @@ using Restopdv.PrintAgent.Core.Models;
 using Restopdv.PrintAgent.Infrastructure.Connection;
 using Restopdv.PrintAgent.UI;
 using Restopdv.PrintAgent.Core.Interfaces;
+using Restopdv.PrintAgent.App;
+using Restopdv.PrintAgent.Infrastructure.Printing;
 
 internal static class LocalBrowserTests
 {
@@ -181,6 +183,46 @@ internal static class LocalBrowserTests
                 Check((await client.PostAsJsonAsync("/imprimir", doc)).IsSuccessStatusCode && f.Printer.Prints == 1, "HTTP duplicou envio.");
                 Check((await client.DeleteAsync("/sessao")).IsSuccessStatusCode, "Revogação HTTP falhou.");
                 Check((await client.GetAsync("/status")).StatusCode == HttpStatusCode.Unauthorized, "Revogação ignorada.");
+            }
+            finally { await app.StopAsync(); }
+        });
+        await test("impressora de teste: fluxo HTTP do App gera duas larguras e não duplica documento", async () =>
+        {
+            var folder = Path.Combine(Environment.CurrentDirectory, "scratch", "impressora-teste-" + Guid.NewGuid().ToString("N"));
+            var printer = new SimulatedPrinter(folder);
+            var flow = new LocalBrowserConnection(new Store(), printer, printer, (_, _, _) => Task.FromResult<string?>(SimulatedPrinter.Name));
+            await using var app = LocalBrowserServer.Create(flow, 0, PrintSimulation.IsLocalTestOrigin);
+            await app.StartAsync();
+            try
+            {
+                var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+                using var client = new HttpClient { BaseAddress = new Uri(address) };
+                using var hosted = new HttpRequestMessage(HttpMethod.Get, "/status");
+                hosted.Headers.Add("Origin", "https://restopdv.pages.dev");
+                Check((await client.SendAsync(hosted)).StatusCode == HttpStatusCode.Forbidden, "O App hospedado alcançou o simulador.");
+                client.DefaultRequestHeaders.Add("Origin", Origin);
+                using var pair = await client.PostAsJsonAsync("/navegador/conectar", Account);
+                pair.EnsureSuccessStatusCode();
+                var token = (await pair.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString();
+                client.DefaultRequestHeaders.Authorization = new("Bearer", token);
+                Check((await client.GetAsync("/status")).IsSuccessStatusCode, "A impressora de teste não ficou disponível.");
+                foreach (var paper in new[] { 58, 80 })
+                {
+                    var doc = Document() with { Papel = paper };
+                    Check((await client.PostAsJsonAsync("/imprimir", doc)).IsSuccessStatusCode, "O envio HTTP de teste falhou.");
+                    Check((await client.PostAsJsonAsync("/imprimir", doc)).IsSuccessStatusCode, "A repetição não confirmou o envio anterior.");
+                }
+                var files = Directory.GetFiles(folder, "*.png", SearchOption.AllDirectories);
+                Check(files.Length == 2, "Quantidade de imagens divergente dos envios únicos.");
+                var widths = new List<int>();
+                foreach (var file in files)
+                {
+                    using var image = new Bitmap(file);
+                    widths.Add(image.Width);
+                    var hasInk = Enumerable.Range(0, 55).Any(y => Enumerable.Range(0, image.Width).Any(x => image.GetPixel(x, y).R < 200));
+                    Check(hasInk, "A imagem saiu em branco.");
+                }
+                Check(widths.Order().SequenceEqual([365, 504]), "Larguras de bobina incorretas.");
             }
             finally { await app.StopAsync(); }
         });

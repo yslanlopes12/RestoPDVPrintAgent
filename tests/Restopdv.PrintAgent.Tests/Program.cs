@@ -15,6 +15,18 @@ internal static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Control.CheckForIllegalCrossThreadCalls = true;
+        if (args.Contains("--validar-fila-pos80-integrada"))
+            return ValidatePos80TestQueue(true);
+        if (args.Contains("--validar-fila-pos80-de-teste"))
+            return ValidatePos80TestQueue(false);
+        if (args is ["--visualizar-raster-pos80", var capture, var imagePath])
+        {
+            using var image = Pos80Capture.Render(File.ReadAllBytes(capture));
+            if (image == null) return 1;
+            image.Save(imagePath, System.Drawing.Imaging.ImageFormat.Png);
+            Console.WriteLine($"Raster POS-80 renderizado em {image.Width} × {image.Height}.");
+            return 0;
+        }
         if (args.Contains("--reproduzir") || args.Contains("--visual"))
             return Visual(args.Contains("--reproduzir"), Array.IndexOf(args, "--settings") is var i && i >= 0 && i + 1 < args.Length ? args[i + 1] : null);
         int resultado = 1;
@@ -22,6 +34,40 @@ internal static class Program
         executor.Shown += async (_, _) => { try { resultado = await AgentTests.Run(); } catch (Exception ex) { Console.WriteLine(ex); } finally { executor.Close(); } };
         Application.Run(executor);
         return resultado;
+    }
+
+    private static int ValidatePos80TestQueue(bool integrated)
+    {
+        const string queue = "RestôPDV - POS-80 de teste";
+        var discovery = new WindowsPrinterDiscovery(new MemoryLog());
+        if (discovery.RefreshPrinter(queue) is not { IsValid: true, IsVirtual: false, DriverName: "POS-80 11.3.0.1" })
+        {
+            Console.Error.WriteLine("Fila POS-80 de teste indisponível ou incompatível.");
+            return 1;
+        }
+
+        using var receiver = integrated ? new Pos80Capture() : null;
+        var capture = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = receiver?.ReceiveAsync((bytes, bitmap) =>
+        {
+            using (bitmap)
+            {
+                if (bitmap == null) capture.TrySetException(new InvalidDataException("O driver não enviou raster compatível."));
+                else capture.TrySetResult(bytes);
+            }
+            return Task.CompletedTask;
+        }, () => capture.TrySetException(new IOException("A captura integrada foi interrompida.")));
+        var transport = new WindowsGraphicsPrinterTransport();
+        var lines = new[] { new ProductionLine("RESTOPDV - TESTE WINDOWS", true), new ProductionLine("Comprovante fictício") };
+        var result = transport.PrintLocalAsync(queue, lines, 80, CancellationToken.None).GetAwaiter().GetResult();
+        Console.WriteLine(result.Success ? "Fila descoberta; envio aceito pelo spooler." : result.Error);
+        if (!result.Success) return 1;
+        if (receiver != null)
+        {
+            var received = capture.Task.WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+            Console.WriteLine($"Receptor integrado recebeu e renderizou {received:N0} bytes do driver.");
+        }
+        return 0;
     }
 
     private static int Visual(bool original, string? configPath)

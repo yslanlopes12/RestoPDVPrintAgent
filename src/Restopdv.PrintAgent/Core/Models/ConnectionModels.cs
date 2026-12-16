@@ -50,6 +50,7 @@ public sealed class ProductionDocument
     public bool Cancelamento { get; set; }
     public bool SegundaVia { get; set; }
     public string? Motivo { get; set; }
+    public string? Descricao { get; set; }
     public DeliveryDocument? Entrega { get; set; }
 }
 public sealed class ProductionItem

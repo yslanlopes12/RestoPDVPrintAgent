@@ -23,10 +23,28 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
 
+        var executable = Environment.ProcessPath ?? Application.ExecutablePath;
+        if (args is ["--install-after", var parent] && int.TryParse(parent, out var pid) && pid > 0)
+        {
+            UpdateForm.Install(executable, pid);
+            return;
+        }
+        if (AgentUpdates.IsInstaller(executable))
+        {
+            UpdateForm.Install(executable, null);
+            return;
+        }
+
         // Garante instância única antes de inicializar DI
         var singleInstance = new MutexSingleInstanceManager();
         if (!singleInstance.TryAcquire())
         {
+            if (args is ["--impressora-teste"])
+            {
+                MessageBox.Show("Feche o Print Agent pela bandeja do Windows → Sair e abra a impressora de teste novamente.",
+                    "RestôPDV — Impressora de teste", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
             // Sinaliza instância existente para mostrar janela
             singleInstance.SignalExistingInstance();
             return;
@@ -34,6 +52,12 @@ internal static class Program
 
         try
         {
+            if (args is ["--impressora-teste"])
+            {
+                PrintSimulation.Run();
+                return;
+            }
+
             var host = CreateHostBuilder(args).Build();
 
             var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
@@ -47,6 +71,12 @@ internal static class Program
 
             // Inicia host
             host.Start();
+
+            if (args is ["--update-ready", var ready] && Guid.TryParseExact(ready, "N", out _) &&
+                EventWaitHandle.TryOpenExisting(UpdateForm.ReadyEvent(ready), out var readyEvent))
+            {
+                using (readyEvent) readyEvent.Set();
+            }
 
             // Executa message loop da bandeja
             Application.Run(trayContext);

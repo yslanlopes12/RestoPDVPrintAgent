@@ -13,7 +13,7 @@ namespace Restopdv.PrintAgent.Infrastructure.Connection;
 internal sealed class LocalBrowserServer(LocalBrowserConnection connection, ILogService log) : BackgroundService
 {
     internal const int Port = 17891;
-    internal static WebApplication Create(LocalBrowserConnection connection, int port = Port)
+    internal static WebApplication Create(LocalBrowserConnection connection, int port = Port, Func<string, bool>? restrictOrigin = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders(); // Não registrar headers/segredos/documentos via access log.
@@ -26,7 +26,7 @@ internal sealed class LocalBrowserServer(LocalBrowserConnection connection, ILog
             var expectedHost = "127.0.0.1:" + context.Connection.LocalPort;
             var origin = req.Headers.Origin.ToString();
             res.Headers.CacheControl = "no-store"; res.Headers["X-Content-Type-Options"] = "nosniff";
-            if (req.Host.Value != expectedHost || !LocalBrowserConnection.AllowedOrigin(origin)) { res.StatusCode = 403; return; }
+            if (req.Host.Value != expectedHost || !LocalBrowserConnection.AllowedOrigin(origin) || restrictOrigin?.Invoke(origin) == false) { res.StatusCode = 403; return; }
             res.Headers.AccessControlAllowOrigin = origin; res.Headers.Vary = "Origin";
             if (req.Method == "OPTIONS")
             {

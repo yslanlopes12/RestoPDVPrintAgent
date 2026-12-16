@@ -5,6 +5,7 @@ using Restopdv.PrintAgent.Core.Interfaces;
 using Restopdv.PrintAgent.Core.Models;
 using Restopdv.PrintAgent.Infrastructure.Configuration;
 using Restopdv.PrintAgent.Infrastructure.Printing;
+using Restopdv.PrintAgent.Infrastructure.Startup;
 using Restopdv.PrintAgent.UI;
 using Restopdv.PrintAgent.App;
 
@@ -233,6 +234,97 @@ internal static class AgentTests
             return Task.CompletedTask;
         });
         await ConnectionTests.Run(Case);
+        await Case("POS-80 integrada: recebe raster pela rede e renderiza os pixels enviados", async () =>
+        {
+            using var capture = new Pos80Capture(0);
+            var received = new TaskCompletionSource<(int, Bitmap?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var running = capture.ReceiveAsync((size, bitmap) =>
+            {
+                received.SetResult((size, bitmap));
+                return Task.CompletedTask;
+            }, () => received.TrySetException(new IOException("Recepção interrompida.")));
+            using var socket = new System.Net.Sockets.TcpClient();
+            await socket.ConnectAsync(System.Net.IPAddress.Loopback, capture.BoundPort);
+            byte[] bytes = [0x1b, 0x40, 0x1d, 0x76, 0x30, 0, 1, 0, 2, 0, 0x80, 0x01];
+            await socket.GetStream().WriteAsync(bytes);
+            socket.Client.Shutdown(System.Net.Sockets.SocketShutdown.Send);
+            var (size, image) = await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            using (image)
+            {
+                Check(size == bytes.Length && image is { Width: 8, Height: 2 }, "Dimensões ou volume da captura incorretos.");
+                Check(image!.GetPixel(0, 0).R == 0 && image.GetPixel(7, 1).R == 0 && image.GetPixel(3, 0).R == 255,
+                    "O bitmap não corresponde aos bytes recebidos.");
+            }
+        });
+        await Case("atualizações: somente versão estável mais recente e pacote com digest", () =>
+        {
+            using var published = JsonDocument.Parse(JsonSerializer.Serialize(new
+            {
+                tag_name = "v1.2.0",
+                draft = false,
+                prerelease = false,
+                assets = new[] { new { name = AgentUpdates.AssetName, id = 42, size = 512, digest = "sha256:" + new string('a', 64) } }
+            }));
+            Check(AgentUpdates.ReadRelease(published.RootElement, "1.2.0-rc.2")?.AssetId == 42, "Não encontrou a versão estável.");
+            Check(AgentUpdates.ReadRelease(published.RootElement, "1.2.0") == null, "Tentaria reinstalar a mesma versão.");
+            Check(AgentUpdates.ReadRelease(published.RootElement, "1.3.0") == null, "Permitiria downgrade.");
+            Check(UpdateForm.IsDowngrade("1.2.0", "1.2.0-rc.2"), "Pacote manual rebaixaria uma versão estável.");
+            Check(UpdateForm.IsDowngrade("1.2.0-rc.2", "1.2.0-rc.1"), "Pacote manual rebaixaria a versão candidata.");
+            Check(AgentUpdates.IsInstaller("Restopdv.PrintAgent-win-x64 (1).exe") &&
+                !AgentUpdates.IsInstaller("Restopdv.PrintAgent.exe"), "O atalho instalado voltaria a executar o instalador.");
+            using var invalid = JsonDocument.Parse(published.RootElement.GetRawText().Replace(new string('a', 64), "inválido"));
+            try { AgentUpdates.ReadRelease(invalid.RootElement, "1.1.0"); }
+            catch (InvalidDataException) { return Task.CompletedTask; }
+            throw new Exception("Aceitou release sem digest verificável.");
+        });
+        await Case("atualizações: progresso visível e ação liberada após confirmação", () =>
+        {
+            using var dialog = new UpdateForm("Atualizar Print Agent");
+            dialog.Stage("Baixando a atualização… 42%", 42);
+            dialog.Show();
+            var bar = Program.Descendants(dialog).OfType<ProgressBar>().Single();
+            var button = Program.Descendants(dialog).OfType<Button>().Single();
+            Check(bar.Visible && bar.Value == 42 && !button.Enabled, "O download não exibiu o progresso.");
+            dialog.Finish("Atualização concluída.", true);
+            Check(bar.Value == 100 && button.Visible && button.Enabled && button.Text == "Concluir", "A confirmação de sucesso ficou indisponível.");
+            return Task.CompletedTask;
+        });
+        await Case("atualizações: valida hash e versão, troca binário e preserva cópia anterior", async () =>
+        {
+            var folder = Path.Combine(Results, "atualizacao");
+            Directory.CreateDirectory(folder);
+            var source = typeof(AgentUpdates).Assembly.Location;
+            var destination = Path.Combine(folder, "agente.exe");
+            var bytes = await File.ReadAllBytesAsync(source);
+            var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+            var release = new AgentRelease(AgentUpdates.CurrentVersion, 42, bytes.Length, digest);
+            await AgentUpdates.VerifyAsync(source, release);
+            File.WriteAllText(destination, "versão anterior");
+            UpdateForm.InstallFile(source, destination);
+            Check(File.ReadAllText(destination + ".previous") == "versão anterior", "Perdeu o binário anterior.");
+            UpdateForm.InstallFile(source, destination);
+            await AgentUpdates.VerifyAsync(destination, release);
+            try { await AgentUpdates.VerifyAsync(destination, release with { Sha256 = new string('0', 64) }); }
+            catch (InvalidDataException) { return; }
+            throw new Exception("Aceitou arquivo com hash divergente.");
+        });
+        foreach (var diagnosticScale in new[] { 1f, 1.25f, 1.5f })
+        {
+            await Case($"diagnóstico: seis ações visíveis na janela compacta a {diagnosticScale:P0}", async () =>
+            {
+                using var fixture = new Fixture(Existing());
+                using var dialog = new DiagnosticsForm(fixture.Configuration, fixture.Discovery, fixture.Transport, fixture.Startup, fixture.Log);
+                dialog.Scale(new SizeF(diagnosticScale, diagnosticScale));
+                dialog.Size = new Size((int)(450 * diagnosticScale), (int)(400 * diagnosticScale));
+                dialog.Show();
+                await Task.Delay(30);
+                var bounds = dialog.RectangleToScreen(dialog.ClientRectangle);
+                var buttons = Program.Descendants(dialog).OfType<Button>().ToArray();
+                Check(buttons.Length == 6 && buttons.All(b => b.Visible && bounds.Contains(b.RectangleToScreen(b.ClientRectangle))),
+                    $"Janela {bounds}. Ações: {string.Join(", ", buttons.Select(b => $"{b.Name} {b.Visible} {b.RectangleToScreen(b.ClientRectangle)}"))}");
+                Check(buttons.Single(b => b.Name == "printPreview").TabStop && dialog.CancelButton != null, "Prévia e Fechar precisam de acesso por teclado.");
+            });
+        }
         await LocalBrowserTests.Run(Case);
         foreach (var scale in new[] { 1f, 1.25f, 1.5f })
         {

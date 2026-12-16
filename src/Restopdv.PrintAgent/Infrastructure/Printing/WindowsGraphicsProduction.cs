@@ -49,18 +49,75 @@ public partial class WindowsGraphicsPrinterTransport
             var height=Math.Min(e.PageBounds.Height,area.Height)/100f-0.08f;
             if (monospace)
             {
-                g.PageUnit = GraphicsUnit.Inch;
-                var measured = g.MeasureString(new string('0', paper == 58 ? 32 : 48), regular).Width;
-                var size = regular.Size * Math.Min(1f, (width - 0.04f) / measured);
-                using var fittedRegular = new Font("Consolas", size, FontStyle.Regular, GraphicsUnit.Point);
-                using var fittedBold = new Font("Consolas", size, FontStyle.Bold, GraphicsUnit.Point);
-                e.HasMorePages=RenderProductionPage(g,width,height,lines,fittedRegular,fittedBold,ref lineIndex,ref textOffset);
+                e.HasMorePages = RenderReceiptPage(g, width, height, paper, lines, regular, ref lineIndex, ref textOffset);
             }
             else e.HasMorePages=RenderProductionPage(g,width,height,lines,regular,bold,ref lineIndex,ref textOffset);
         };
         try {doc.Print();return PrintResult.Ok(Guid.NewGuid().ToString("N"),size);}
         catch(Exception) {return PrintResult.Fail("Envio ao spooler não confirmado; confira o papel e a Central.");}
     }
+    private static bool RenderReceiptPage(Graphics graphics, float width, float height, int paper,
+        IReadOnlyList<ProductionLine> lines, Font regular, ref int lineIndex, ref int textOffset)
+    {
+        graphics.PageUnit = GraphicsUnit.Inch;
+        var measured = graphics.MeasureString(new string('0', paper == 58 ? 32 : 48), regular).Width;
+        var fittedSize = regular.Size * Math.Min(1f, (width - 0.04f) / measured);
+        using var fittedRegular = new Font("Consolas", fittedSize, FontStyle.Regular, GraphicsUnit.Point);
+        using var fittedBold = new Font("Consolas", fittedSize, FontStyle.Bold, GraphicsUnit.Point);
+        return RenderProductionPage(graphics, width, height, lines, fittedRegular, fittedBold, ref lineIndex, ref textOffset);
+    }
+
+    internal static Bitmap RenderReceiptPreview(IReadOnlyList<ProductionLine> lines, int paper)
+    {
+        if (paper is not (58 or 80)) throw new ArgumentOutOfRangeException(nameof(paper));
+        const int dpi = 160;
+        const int heightInches = 4;
+        var widthInches = paper == 58 ? 2.28f : 3.15f;
+        var bitmap = new Bitmap((int)Math.Ceiling(widthInches * dpi), heightInches * dpi);
+        try
+        {
+            bitmap.SetResolution(dpi, dpi);
+            using var graphics = Graphics.FromImage(bitmap);
+            using var regular = new Font("Consolas", 9, FontStyle.Regular, GraphicsUnit.Point);
+            graphics.Clear(Color.White);
+            var lineIndex = 0;
+            var textOffset = 0;
+            if (RenderReceiptPage(graphics, widthInches - 0.08f, heightInches - 0.08f, paper, lines, regular, ref lineIndex, ref textOffset))
+                throw new InvalidDataException("O comprovante de teste excede a altura da prévia.");
+            return bitmap;
+        }
+        catch
+        {
+            bitmap.Dispose();
+            throw;
+        }
+    }
+
+    internal static void SaveSimulatedReceipt(string folder, IReadOnlyList<ProductionLine> lines, int paper, CancellationToken ct)
+    {
+        const int dpi = 160;
+        const float pageHeight = 11.69f;
+        var width = paper == 58 ? 2.28f : 3.15f;
+        var lineIndex = 0;
+        var textOffset = 0;
+        using var regular = new Font("Consolas", 9, FontStyle.Regular, GraphicsUnit.Point);
+        for (var page = 1; page <= 100; page++)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var bitmap = new Bitmap((int)Math.Ceiling(width * dpi), (int)Math.Ceiling(pageHeight * dpi));
+            bitmap.SetResolution(dpi, dpi);
+            bool hasMore;
+            using (var graphics = Graphics.FromImage(bitmap))
+            {
+                graphics.Clear(Color.White);
+                hasMore = RenderReceiptPage(graphics, width - 0.08f, pageHeight - 0.08f, paper, lines, regular, ref lineIndex, ref textOffset);
+            }
+            bitmap.Save(Path.Combine(folder, $"comprovante-{page:00}.png"), System.Drawing.Imaging.ImageFormat.Png);
+            if (!hasMore) return;
+        }
+        throw new InvalidDataException("Documento excede o limite de páginas.");
+    }
+
     internal static bool RenderProductionPage(Graphics g,float width,float height,IReadOnlyList<ProductionLine> lines,Font regular,Font bold,ref int lineIndex,ref int textOffset)
     {
         if(width<0.5f||height<0.5f) throw new InvalidOperationException("Área imprimível insuficiente.");

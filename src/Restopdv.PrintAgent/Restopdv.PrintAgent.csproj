@@ -8,8 +8,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>Restopdv.PrintAgent</AssemblyName>
-    <Version>1.2.0-rc.1</Version>
-    <InformationalVersion>1.2.0-rc.1</InformationalVersion>
+    <Version>1.2.1</Version>
+    <InformationalVersion>1.2.1</InformationalVersion>
     <RootNamespace>Restopdv.PrintAgent</RootNamespace>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
@@ -23,6 +23,7 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <InternalsVisibleTo Include="Restopdv.PrintAgent.Tests" />
+    <EmbeddedResource Include="Assets\PrepararFilaPos80.ps1" LogicalName="Restopdv.PrintAgent.PrepararFilaPos80.ps1" />
   </ItemGroup>
 
   <ItemGroup>
