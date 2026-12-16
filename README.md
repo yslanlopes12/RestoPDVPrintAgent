@@ -4,7 +4,7 @@ Agente Windows para impressão silenciosa pelo driver do fabricante. Conecta o n
 
 ## Download
 
-Versão **1.2.1**, Windows 10/11 x64, com .NET incluído. ZIP, EXE instalável, build-info.json e SHA256SUMS.txt são gerados pela mesma rotina do CI. O EXE de release instala por usuário e exibe progresso. O menu da bandeja oferece verificação de atualizações e destaca novas versões estáveis. Veja [uso e atualização](docs/USO.md).
+Versão **1.2.2**, Windows 10/11 x64, com .NET incluído. ZIP, EXE instalável, build-info.json e SHA256SUMS.txt são gerados pela mesma rotina do CI. O EXE de release instala por usuário e exibe progresso. O menu da bandeja oferece verificação de atualizações e destaca novas versões estáveis. Veja [uso e atualização](docs/USO.md).
 
 O [link fixo de download](https://github.com/yslanlopes12/RestoPDVPrintAgent/releases/latest/download/Restopdv.PrintAgent-win-x64.exe) aponta para a release estável mais recente no repositório RestoPDVPrintAgent. A publicação distribui os quatro arquivos do pacote. O EXE ainda não tem assinatura digital.
 

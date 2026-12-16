@@ -15,6 +15,7 @@ using Restopdv.PrintAgent.Infrastructure.Printing;
 internal static class LocalBrowserTests
 {
     private const string Origin = "http://localhost:5173";
+    private const string ProductionOrigin = "https://app.restopdv.com.br";
     private static readonly LocalConnectRequest Account = new("restaurant-test:user-test", "Restaurante fictício");
     private static void Check(bool value, string message) { if (!value) throw new Exception(message); }
     private sealed class Store : ILocalBrowserStore
@@ -72,8 +73,12 @@ internal static class LocalBrowserTests
         });
         await test("central local: serviço correspondente ao App, sem host arbitrário nem credencial na URL",()=>{
             Check(CentralBrowserProtocol.ApiFor(Origin,"http://localhost:3000/api/v1").StartsWith("http://localhost:3000/"),"DEV local recusado.");
+            Check(CentralBrowserProtocol.ApiFor(ProductionOrigin,"https://restopdv-api.onrender.com/api/v1") ==
+                "https://restopdv-api.onrender.com/api/v1/", "O App oficial não reconheceu a API de produção.");
             foreach(var url in new[]{"https://example.invalid/api/v1","https://restopdv-api.onrender.com/api/v1","http://localhost:3001/api/v1"})
                 try{CentralBrowserProtocol.ApiFor(Origin,url);throw new Exception("Serviço indevido permitido.");}catch(LocalConnectionException){}
+            try { CentralBrowserProtocol.ApiFor(ProductionOrigin, "https://restopdv-api-developer.onrender.com/api/v1"); throw new Exception("App oficial aceitou API DEV."); }
+            catch (LocalConnectionException) { }
             return Task.CompletedTask;
         });
         await test("navegador: consentimento nativo e impressora explícita, sem API/JWT", async () =>
@@ -237,6 +242,39 @@ internal static class LocalBrowserTests
                 using var options = new HttpRequestMessage(HttpMethod.Options, "/navegador/conectar"); options.Headers.Add("Access-Control-Request-Method", "POST"); options.Headers.Add("Access-Control-Request-Headers", "content-type");
                 var response = await client.SendAsync(options); Check(response.StatusCode == HttpStatusCode.NoContent && !response.Headers.Contains("Access-Control-Allow-Credentials"), "Preflight inseguro.");
                 Check(f.Approvals == 0, "Preflight pediu consentimento.");
+            }
+            finally { await app.StopAsync(); }
+        });
+        await test("navegador: domínio oficial passa pelo preflight e ainda exige consentimento", async () =>
+        {
+            var f = new Fixture();
+            f.Selected = null;
+            await using var app = LocalBrowserServer.Create(f.Service, 0);
+            await app.StartAsync();
+            try
+            {
+                var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+                using var client = new HttpClient { BaseAddress = new Uri(address) };
+                foreach (var origin in new[] { ProductionOrigin, "http://app.restopdv.com.br", ProductionOrigin + ":8443", ProductionOrigin + ".invalid" })
+                {
+                    using var options = new HttpRequestMessage(HttpMethod.Options, "/navegador/conectar");
+                    options.Headers.Add("Origin", origin);
+                    options.Headers.Add("Access-Control-Request-Method", "POST");
+                    options.Headers.Add("Access-Control-Request-Headers", "content-type");
+                    using var response = await client.SendAsync(options);
+                    Check(origin == ProductionOrigin
+                        ? response.StatusCode == HttpStatusCode.NoContent && response.Headers.GetValues("Access-Control-Allow-Origin").Single() == origin
+                        : response.StatusCode == HttpStatusCode.Forbidden && !response.Headers.Contains("Access-Control-Allow-Origin"),
+                        "O preflight não respeitou exatamente a origem oficial.");
+                }
+                client.DefaultRequestHeaders.Add("Origin", ProductionOrigin);
+                using var denied = await client.PostAsJsonAsync("/navegador/conectar", Account);
+                Check(denied.StatusCode == HttpStatusCode.Forbidden && f.Approvals == 1 && f.Store.State.Grants.Count == 0,
+                    "A origem oficial ignorou o consentimento local.");
+                f.Selected = "POS fictícia";
+                using var authorized = await client.PostAsJsonAsync("/navegador/conectar", Account);
+                authorized.EnsureSuccessStatusCode();
+                Check(f.Store.State.Grants.Single().Origin == ProductionOrigin, "A autorização não ficou restrita à origem oficial.");
             }
             finally { await app.StopAsync(); }
         });

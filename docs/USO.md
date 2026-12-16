@@ -59,3 +59,7 @@ Na compilação com o receptor integrado, abra **Ver diagnósticos → POS-80 de
 O receptor integrado usa a mesma porta de loopback `127.0.0.1:19100` do kit externo. Encerre o receptor externo antes de abrir a janela integrada. Para este modo não é necessário Node.js. O driver continua sendo um pré-requisito.
 
 O instalador `Restopdv.PrintAgent-win-x64.exe` inclui a POS-80 de teste e a janela de progresso. Saia da versão em execução pela bandeja antes de abrir o instalador manual. No Diagnóstico, quando a prévia estiver desconectada, feche o receptor externo e use **Tentar novamente**. Mantenha a janela da POS-80 de teste aberta. No App, use **Trocar impressora** para autorizar a fila de teste, mesmo que uma impressora já esteja definida como principal no Windows. O comprovante do Histórico mostra a fila que aceitou o envio.
+
+### Conectar pelo domínio oficial
+
+O Print Agent 1.2.2 reconhece `https://app.restopdv.com.br` ao conectar o navegador e autorizar a Central. Quando o App é aberto no domínio oficial pela primeira vez, escolha a impressora na janela de autorização do Windows. A autorização fica associada ao domínio e à conta.

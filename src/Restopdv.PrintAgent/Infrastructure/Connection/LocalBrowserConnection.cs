@@ -84,10 +84,12 @@ internal sealed class LocalBrowserConnection
         Func<string,string,CancellationToken,Task<bool>>? approveCentral=null)
     { _store = store; _discovery = discovery; _printer = printer; _approve = approve; _runtime=runtime;_approveCentral=approveCentral; }
     private static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+    internal static bool IsProductionOrigin(string origin) => origin is "https://app.restopdv.com.br" or "https://restopdv.pages.dev";
+
     internal static bool AllowedOrigin(string origin)
     {
         if (!Uri.TryCreate(origin, UriKind.Absolute, out var u) || origin != u.GetLeftPart(UriPartial.Authority) || !string.IsNullOrEmpty(u.UserInfo)) return false;
-        return u.Scheme == "https" && u.IsDefaultPort && new[] { "restopdv.pages.dev", "restopdv-develop.pages.dev" }.Contains(u.Host)
+        return IsProductionOrigin(origin) || origin == "https://restopdv-develop.pages.dev"
             || u.Scheme == "http" && new[] { "localhost", "127.0.0.1" }.Contains(u.Host) && u.Port is >= 5173 and <= 5175;
     }
     private static bool ScopeValid(string scope) => scope != null && scope.Length is > 2 and <= 160 && scope.Split(':') is [var restaurant, var user]
